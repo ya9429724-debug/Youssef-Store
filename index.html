@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Youssef Store</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:Tahoma,Arial,sans-serif;background:#fafaf8;color:#222;line-height:1.6}
+header,main,footer{max-width:1000px;margin:auto;padding:16px}
+header{display:flex;justify-content:space-between;align-items:center}
+h1{margin:0;font-size:1.5rem;color:#2f5d50}
+button{font:inherit;cursor:pointer;border:0;border-radius:8px;padding:8px 14px;background:#2f5d50;color:#fff}
+button.light{background:#eceee9;color:#222}
+nav{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+nav button{background:#eceee9;color:#222}
+nav button.on{background:#2f5d50;color:#fff}
+input,select,textarea{font:inherit;width:100%;padding:10px;margin-bottom:10px;border:1px solid #ddd;border-radius:8px;background:#fff}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.card{background:#fff;border:1px solid #eee;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:6px}
+.card img,.ph{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;background:#f0f1ed;display:flex;align-items:center;justify-content:center;color:#999}
+.card button{margin-top:auto}
+dialog{border:0;border-radius:14px;width:min(460px,94vw);padding:18px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}
+.row span:first-child{flex:1}
+footer{text-align:center;color:#777}
+</style>
+</head>
+<body>
+<header><h1>Youssef Store</h1><button id="open">السلة (<span id="count">0</span>)</button></header>
+<main>
+  <input id="search" placeholder="دوّر على منتج...">
+  <nav id="cats"></nav>
+  <div class="grid" id="grid"></div>
+</main>
+<footer>الشحن لكل محافظات مصر · الدفع عند الاستلام أو بالمحفظة</footer>
+
+<dialog id="cart">
+  <div class="row"><b>سلة المشتريات</b><button class="light" id="close">إغلاق</button></div>
+  <div id="items"></div>
+  <p><b>إجمالي المنتجات: <span id="total">0</span> جنيه</b><br>مصاريف الشحن بتتحدد حسب المحافظة وبنأكدها على واتساب.</p>
+  <form id="order">
+    <input name="n" placeholder="الاسم" required>
+    <input name="p" type="tel" placeholder="رقم الموبايل" pattern="01[0-9]{9}" title="رقم من 11 رقم يبدأ بـ 01" required>
+    <select name="g" required><option value="">اختار المحافظة</option></select>
+    <textarea name="a" placeholder="العنوان بالتفصيل" required></textarea>
+    <select name="pay" id="pay"><option>كاش عند الاستلام</option><option>تحويل على المحفظة</option></select>
+    <p id="wallet" hidden></p>
+    <button>ابعت الطلب على واتساب</button>
+  </form>
+</dialog>
+
+<script src="products.js"></script>
+<script>
+const $=s=>document.querySelector(s);
+let cart={},cat="الكل";
+try{cart=JSON.parse(localStorage.getItem("cart"))||{}}catch(e){}
+const save=()=>{try{localStorage.setItem("cart",JSON.stringify(cart))}catch(e){}};
+const byId=id=>PRODUCTS.find(p=>p.id==id);
+
+function el(tag,text,cls){const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e}
+function btn(text,fn,cls){const b=el("button",text,cls);b.type="button";b.onclick=fn;return b}
+
+function drawCats(){
+  $("#cats").replaceChildren(...["الكل",...new Set(PRODUCTS.map(p=>p.cat))].map(c=>
+    btn(c,()=>{cat=c;drawCats();drawGrid()},c===cat?"on":"")));
+}
+function drawGrid(){
+  const q=$("#search").value.trim();
+  $("#grid").replaceChildren(...PRODUCTS.filter(p=>(cat==="الكل"||p.cat===cat)&&p.name.includes(q)).map(p=>{
+    const card=el("div","","card");
+    let pic=el("div","صورة المنتج","ph");
+    if(p.img){pic=el("img");pic.src=p.img;pic.alt=p.name;pic.loading="lazy"}
+    card.append(pic,el("b",p.name),el("span",p.price+" جنيه"),btn("أضف للسلة",()=>change(p.id,1)));
+    return card;
+  }));
+}
+function change(id,d){
+  cart[id]=(cart[id]||0)+d;
+  if(cart[id]<=0)delete cart[id];
+  save();drawCart();
+}
+function lines(){return Object.entries(cart).filter(([id])=>byId(id)).map(([id,q])=>({...byId(id),q}))}
+function drawCart(){
+  const l=lines();
+  $("#count").textContent=l.reduce((s,x)=>s+x.q,0);
+  $("#total").textContent=l.reduce((s,x)=>s+x.q*x.price,0);
+  $("#items").replaceChildren(...l.map(x=>{
+    const r=el("div","","row");
+    r.append(el("span",x.name),btn("−",()=>change(x.id,-1),"light"),el("span",String(x.q)),btn("+",()=>change(x.id,1),"light"));
+    return r;
+  }));
+}
+
+"القاهرة,الجيزة,الإسكندرية,القليوبية,الدقهلية,الشرقية,الغربية,المنوفية,البحيرة,كفر الشيخ,دمياط,بورسعيد,الإسماعيلية,السويس,شمال سيناء,جنوب سيناء,الفيوم,بني سويف,المنيا,أسيوط,سوهاج,قنا,الأقصر,أسوان,البحر الأحمر,الوادي الجديد,مطروح"
+  .split(",").forEach(g=>$("[name=g]").append(el("option",g)));
+
+$("#open").onclick=()=>$("#cart").showModal();
+$("#close").onclick=()=>$("#cart").close();
+$("#search").oninput=drawGrid;
+$("#pay").onchange=e=>{
+  $("#wallet").hidden=e.target.value!=="تحويل على المحفظة";
+  $("#wallet").textContent="حوّل على المحفظة رقم "+WALLET+" وابعت صورة التحويل على واتساب بعد ما نأكد مصاريف الشحن.";
+};
+$("#order").onsubmit=e=>{
+  e.preventDefault();
+  const l=lines();
+  if(!l.length)return alert("السلة فاضية");
+  const f=new FormData(e.target);
+  const msg=["طلب جديد من Youssef Store",
+    ...l.map(x=>`- ${x.name} × ${x.q} = ${x.q*x.price} جنيه`),
+    `إجمالي المنتجات: ${$("#total").textContent} جنيه`,
+    `الاسم: ${f.get("n")}`,`الموبايل: ${f.get("p")}`,
+    `المحافظة: ${f.get("g")}`,`العنوان: ${f.get("a")}`,`الدفع: ${f.get("pay")}`].join("\n");
+  location.href=`https://wa.me/${WHATSAPP}?text=${encodeURIComponent(msg)}`;
+};
+drawCats();drawGrid();drawCart();
+</script>
+</body>
+</html>

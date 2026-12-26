@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>لوحة البائع - Youssef Store</title>
+<style>
+*{box-sizing:border-box}
+body{font-family:Tahoma,Arial,sans-serif;background:#fafaf8;color:#222;max-width:700px;margin:auto;padding:16px;line-height:1.6}
+h1,h2{color:#2f5d50}
+section{background:#fff;border:1px solid #eee;border-radius:12px;padding:14px;margin-bottom:14px}
+input,button,label{font:inherit}
+input{width:100%;padding:10px;margin-bottom:10px;border:1px solid #ddd;border-radius:8px}
+button{cursor:pointer;border:0;border-radius:8px;padding:9px 16px;background:#2f5d50;color:#fff}
+button.red{background:#a33}
+button:disabled{opacity:.5}
+.row{display:flex;gap:10px;align-items:center;border-bottom:1px solid #eee;padding:8px 0}
+.row img{width:56px;height:56px;object-fit:cover;border-radius:8px;background:#eee}
+.row span{flex:1}
+#status{position:sticky;bottom:0;background:#fff8d8;padding:10px;border-radius:8px}
+#status:empty{display:none}
+</style>
+</head>
+<body>
+<h1>لوحة البائع</h1>
+
+<section id="login">
+  <h2>الدخول</h2>
+  <input id="repo" placeholder="اسم المستودع: username/youssef-store" dir="ltr">
+  <input id="token" type="password" placeholder="مفتاح GitHub (Token)" dir="ltr">
+  <button id="connect">دخول</button>
+</section>
+
+<div id="panel" hidden>
+  <section>
+    <h2 id="formTitle">إضافة منتج</h2>
+    <form id="form">
+      <input id="name" placeholder="اسم المنتج" required>
+      <input id="price" type="number" min="1" placeholder="السعر بالجنيه" required>
+      <input id="cat" list="cats" placeholder="القسم" required>
+      <datalist id="cats"></datalist>
+      <label>صورة المنتج<input id="photo" type="file" accept="image/*"></label>
+      <button id="saveItem">ضيف المنتج</button>
+    </form>
+  </section>
+  <section>
+    <h2>أرقام الطلبات</h2>
+    <label>واتساب (مثال 201012345678)<input id="wa" dir="ltr"></label>
+    <label>رقم المحفظة<input id="wallet" dir="ltr"></label>
+  </section>
+  <section><h2>المنتجات (<span id="n">0</span>)</h2><div id="list"></div></section>
+  <button id="publish">انشر التعديلات</button>
+</div>
+<p id="status"></p>
+
+<script>
+const $=s=>document.querySelector(s);
+let repo,token,sha,products=[],editing=null,photo="",dirty=false;
+const say=t=>$("#status").textContent=t;
+const toB64=s=>{let b="";new TextEncoder().encode(s).forEach(c=>b+=String.fromCharCode(c));return btoa(b)};
+const fromB64=s=>new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\s/g,"")),c=>c.charCodeAt(0)));
+
+async function api(path,body){
+  const r=await fetch(`https://api.github.com/repos/${repo}/contents/${path}`,{
+    method:body?"PUT":"GET",cache:"no-store",
+    headers:{Authorization:"Bearer "+token,Accept:"application/vnd.github+json"},
+    body:body&&JSON.stringify(body)});
+  if(!r.ok)throw new Error(
+    r.status===401?"المفتاح غلط أو انتهى":
+    r.status===403?"المفتاح ملوش صلاحية الكتابة":
+    r.status===404?"المستودع أو الملف مش موجود، أو المفتاح ملوش صلاحية عليه":
+    r.status===409?"الملف اتغير من مكان تاني، حدّث الصفحة وادخل تاني":"خطأ من GitHub رقم "+r.status);
+  return r.json();
+}
+function read(text,key){
+  const m=text.match(new RegExp("const "+key+" = ([\\s\\S]*?);\\s*(?=const |$)"));
+  if(!m)throw new Error("ملف products.js شكله متغير");
+  return JSON.parse(m[1]);
+}
+$("#connect").onclick=async()=>{
+  repo=$("#repo").value.trim();token=$("#token").value.trim();
+  try{
+    say("جاري الدخول...");
+    const f=await api("products.js"),text=fromB64(f.content);
+    products=read(text,"PRODUCTS");sha=f.sha;
+    $("#wa").value=read(text,"WHATSAPP");$("#wallet").value=read(text,"WALLET");
+    try{localStorage.setItem("repo",repo)}catch(e){}
+    $("#login").hidden=true;$("#panel").hidden=false;say("");draw();
+  }catch(e){say(e.message)}
+};
+function el(tag,text){const e=document.createElement(tag);if(text)e.textContent=text;return e}
+function btn(text,fn,cls){const b=el("button",text);b.type="button";b.className=cls||"";b.onclick=fn;return b}
+function draw(){
+  $("#n").textContent=products.length;
+  $("#cats").replaceChildren(...[...new Set(products.map(p=>p.cat))].map(c=>{const o=el("option");o.value=c;return o}));
+  $("#list").replaceChildren(...products.map(p=>{
+    const r=el("div");r.className="row";
+    const i=el("img");i.alt="";if(p.data||p.img)i.src=p.data||p.preview||p.img;
+    r.append(i,el("span",`${p.name} · ${p.price} جنيه · ${p.cat}`),
+      btn("تعديل",()=>edit(p)),
+      btn("مسح",()=>{
+        if(!confirm("تمسح "+p.name+"؟"))return;
+        products=products.filter(x=>x!==p);if(editing===p)reset();changed();
+      },"red"));
+    return r;
+  }));
+}
+function changed(){dirty=true;draw();say("فيه تعديلات لسه ما اتنشرتش")}
+function edit(p){
+  editing=p;photo="";$("#photo").value="";
+  $("#name").value=p.name;$("#price").value=p.price;$("#cat").value=p.cat;
+  $("#formTitle").textContent="تعديل منتج";$("#saveItem").textContent="احفظ التعديل";
+  $("#form").scrollIntoView();
+}
+function reset(){
+  editing=null;photo="";$("#form").reset();
+  $("#formTitle").textContent="إضافة منتج";$("#saveItem").textContent="ضيف المنتج";
+}
+// بتصغر الصورة قبل الرفع
+$("#photo").onchange=async e=>{
+  const file=e.target.files[0];photo="";if(!file)return;
+  $("#saveItem").disabled=true;
+  try{
+    const img=await createImageBitmap(file),k=Math.min(1,800/Math.max(img.width,img.height));
+    const c=el("canvas");c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);
+    const x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);x.drawImage(img,0,0,c.width,c.height);
+    photo=c.toDataURL("image/jpeg",0.8);
+  }catch(err){say("الصورة دي مش مقروءة، جرب JPG أو PNG");e.target.value=""}
+  $("#saveItem").disabled=false;
+};
+$("#form").onsubmit=e=>{
+  e.preventDefault();
+  const p=editing||{id:Date.now(),img:""};
+  p.name=$("#name").value.trim();p.price=Number($("#price").value);p.cat=$("#cat").value.trim();
+  if(photo)p.data=photo;
+  if(!editing)products.unshift(p);
+  reset();changed();
+};
+$("#wa").oninput=$("#wallet").oninput=()=>{dirty=true};
+$("#publish").onclick=async()=>{
+  const wa=$("#wa").value.trim(),wallet=$("#wallet").value.trim();
+  if(!/^\d{10,15}$/.test(wa))return say("رقم الواتساب لازم أرقام بس، ويبدأ بـ 20");
+  $("#publish").disabled=true;
+  try{
+    for(const p of products.filter(p=>p.data)){
+      say("برفع صورة: "+p.name);
+      const path=`images/${p.id}-${Date.now()}.jpg`;
+      await api(path,{message:"add image",content:p.data.split(",")[1]});
+      p.img=path;p.preview=p.data;delete p.data;
+    }
+    say("بنشر المنتجات...");
+    const list=products.map(({id,cat,name,price,img})=>({id,cat,name,price,img}));
+    const text=`const WHATSAPP = ${JSON.stringify(wa)};\nconst WALLET = ${JSON.stringify(wallet)};\nconst PRODUCTS = ${JSON.stringify(list,null,2)};\n`;
+    const res=await api("products.js",{message:"update products",content:toB64(text),sha});
+    sha=res.content.sha;dirty=false;
+    say("اتنشر ✅ استنى دقيقة أو اتنين وحدّث صفحة العميل");
+  }catch(e){say(e.message)}
+  $("#publish").disabled=false;
+};
+window.onbeforeunload=e=>{if(dirty)e.preventDefault()};
+try{$("#repo").value=localStorage.getItem("repo")||""}catch(e){}
+</script>
+</body>
+</html>
